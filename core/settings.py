@@ -214,7 +214,7 @@ AUTH_COOKIE_SAMESITE = "Lax"
 # API key for Gemini, only read from the environment.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Gemini model that writes the quiz (Flash is free of charge).
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
 # Whisper model size: tiny, base, small, medium or large.
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "base")
 # Folder for the temporary audio files, deleted after each request.
