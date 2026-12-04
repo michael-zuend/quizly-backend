@@ -11,7 +11,6 @@ class QuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        # Field names as defined in the API documentation.
         fields = [
             "id",
             "question_title",
@@ -20,19 +19,16 @@ class QuestionSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        # Questions are created by the AI and edited only in the admin.
         read_only_fields = fields
 
 
 class QuizSerializer(serializers.ModelSerializer):
     """Quiz with all questions. Only title and description are writable."""
 
-    # All questions of the quiz, nested in the response.
     questions = QuestionSerializer(many=True, read_only=True)
 
     class Meta:
         model = Quiz
-        # Field names as defined in the API documentation.
         fields = [
             "id",
             "title",
@@ -42,16 +38,13 @@ class QuizSerializer(serializers.ModelSerializer):
             "video_url",
             "questions",
         ]
-        # PATCH may only change title and description.
         read_only_fields = ["id", "created_at", "updated_at", "video_url"]
-        # The description may be empty, the title not.
         extra_kwargs = {"description": {"allow_blank": True}}
 
 
 class QuizCreateSerializer(serializers.Serializer):
     """Validate the YouTube URL sent to create a quiz."""
 
-    # The frontend sends {"url": "..."}.
     url = serializers.URLField(max_length=500)
 
     def validate_url(self, value):

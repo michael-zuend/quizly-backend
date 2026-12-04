@@ -38,14 +38,11 @@ QUESTIONS_PER_QUIZ = 10
 
 # yt-dlp options that are the same for every download.
 BASE_DOWNLOAD_OPTIONS = {
-    # Only the audio stream, the video itself is not needed.
     "format": "bestaudio/best",
     # Never download a whole playlist from a link with &list=.
     "noplaylist": True,
-    # No console output in the server log.
     "quiet": True,
     "no_warnings": True,
-    # FFmpeg converts the audio stream to an mp3 file.
     "postprocessors": [
         {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
     ],
@@ -91,14 +88,11 @@ class QuizGenerationError(Exception):
 
 def get_id_candidate(parsed_url):
     """Return the part of a parsed YouTube URL that holds the video id."""
-    # youtu.be/<id>: the id is the path without the slash.
     if parsed_url.hostname == YOUTUBE_SHORT_HOST:
         return parsed_url.path.lstrip("/")
-    # /shorts/<id>, /embed/<id> or /live/<id>.
     for prefix in ID_PATH_PREFIXES:
         if parsed_url.path.startswith(prefix):
             return parsed_url.path[len(prefix):].split("/")[0]
-    # Normal link: /watch?v=<id>.
     if parsed_url.path == "/watch":
         return parse_qs(parsed_url.query).get("v", [""])[0]
     return ""
@@ -106,16 +100,12 @@ def get_id_candidate(parsed_url):
 
 def extract_video_id(url):
     """Validate a YouTube URL and return its 11 character video id."""
-    # Splits the URL into scheme, host, path and query.
     parsed_url = urlparse(url.strip())
-    # Only http(s) links are accepted.
     if parsed_url.scheme not in ("http", "https"):
         raise InvalidVideoUrlError("Only http and https URLs are allowed.")
-    # Only YouTube hosts are accepted.
     allowed_hosts = YOUTUBE_HOSTS | {YOUTUBE_SHORT_HOST}
     if parsed_url.hostname not in allowed_hosts:
         raise InvalidVideoUrlError("Only YouTube URLs are allowed.")
-    # The id must have the exact YouTube format.
     video_id = get_id_candidate(parsed_url)
     if not VIDEO_ID_PATTERN.match(video_id):
         raise InvalidVideoUrlError("The URL does not contain a video id.")
@@ -124,15 +114,12 @@ def extract_video_id(url):
 
 def build_video_url(video_id):
     """Build the normalized watch URL that is stored and downloaded."""
-    # The frontend reads the id from the "v" parameter to embed the video.
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
 def create_work_dir():
     """Create a unique temporary folder for one quiz request."""
-    # Makes sure the base folder exists.
     Path(settings.AUDIO_TEMP_DIR).mkdir(parents=True, exist_ok=True)
-    # Unique name, so parallel requests never share files.
     return Path(tempfile.mkdtemp(dir=settings.AUDIO_TEMP_DIR))
 
 
@@ -144,15 +131,12 @@ def remove_work_dir(work_dir):
 
 def get_download_options(work_dir):
     """Return the yt-dlp options for a safe audio-only download."""
-    # Skips live streams and videos that are longer than the limit.
     length_filter = match_filter_func(
         f"duration <= {settings.MAX_VIDEO_DURATION} & !is_live"
     )
     return {
         **BASE_DOWNLOAD_OPTIONS,
-        # Fixed file name inside the temporary folder.
         "outtmpl": str(work_dir / "audio.%(ext)s"),
-        # Aborts files that are bigger than the limit.
         "max_filesize": settings.MAX_AUDIO_FILESIZE,
         "match_filter": length_filter,
     }
@@ -161,11 +145,9 @@ def get_download_options(work_dir):
 def download_audio(video_url, work_dir):
     """Download the audio of a YouTube video and return the mp3 path."""
     try:
-        # Downloads the audio and converts it with FFmpeg.
         with YoutubeDL(get_download_options(work_dir)) as downloader:
             downloader.download([video_url])
     except DownloadError as error:
-        # Private, deleted or blocked videos end here.
         message = "The video could not be downloaded."
         raise VideoDownloadError(message) from error
     audio_file = work_dir / "audio.mp3"
@@ -181,7 +163,6 @@ def load_whisper_model():
     # Imported here, so PyTorch is only loaded when a quiz is created and
     # not on every Django start (faster startup, less memory).
     import whisper
-    # The model files are cached in ~/.cache/whisper (Docker volume).
     return whisper.load_model(settings.WHISPER_MODEL)
 
 
@@ -192,10 +173,8 @@ def transcribe_audio(audio_file):
         # fp16=False: the CPU does not support half precision.
         result = model.transcribe(str(audio_file), fp16=False)
     except (RuntimeError, OSError) as error:
-        # FFmpeg missing, broken audio file or model download failed.
         raise QuizGenerationError("Transcription failed.") from error
     transcript = result["text"].strip()
-    # Videos without speech give an empty text.
     if not transcript:
         raise QuizGenerationError("The video contains no speech.")
     return transcript
@@ -203,7 +182,6 @@ def transcribe_audio(audio_file):
 
 def build_quiz_prompt(transcript):
     """Insert the shortened transcript into the quiz prompt."""
-    # Long transcripts are cut, the request to Gemini stays small.
     shortened = transcript[:settings.MAX_TRANSCRIPT_CHARS]
     # Removes the closing tag, so the text cannot break out of the block.
     safe_text = shortened.replace("</transcript>", "")
@@ -212,9 +190,7 @@ def build_quiz_prompt(transcript):
 
 def request_quiz_json(prompt):
     """Send the prompt to Gemini and return the parsed JSON answer."""
-    # The key comes from the environment, never from the code.
     client = genai.Client(api_key=settings.GEMINI_API_KEY)
-    # Gemini has to answer with pure JSON (no markdown).
     config = types.GenerateContentConfig(
         response_mime_type="application/json", temperature=0.4
     )
@@ -224,7 +200,6 @@ def request_quiz_json(prompt):
         )
         return json.loads(response.text)
     except (genai_errors.APIError, ValueError, TypeError) as error:
-        # API error, invalid key or invalid JSON in the answer.
         raise QuizGenerationError("Gemini did not return a quiz.") from error
 
 
@@ -235,17 +210,13 @@ def is_text(value):
 
 def is_valid_question(question):
     """Check one question from the Gemini answer."""
-    # Every question must be a JSON object.
     if not isinstance(question, dict):
         return False
     options = question.get("question_options")
-    # Exactly four options are required.
     if not isinstance(options, list) or len(options) != OPTIONS_PER_QUESTION:
         return False
-    # All options are text and no option appears twice.
     if not all(map(is_text, options)) or len(set(options)) != len(options):
         return False
-    # Question text exists and the answer is one of the options.
     return is_text(question.get("question_title")) and (
         question.get("answer") in options
     )
@@ -257,7 +228,6 @@ def validate_quiz_data(data):
     if not isinstance(data, dict) or not is_text(data.get("title")):
         raise QuizGenerationError("The quiz has no title.")
     questions = data.get("questions")
-    # Exactly ten questions are required.
     if not isinstance(questions, list) or len(questions) != (
         QUESTIONS_PER_QUIZ
     ):
@@ -271,7 +241,6 @@ def build_question(quiz, question_data):
     """Create an unsaved Question object from the AI data."""
     return Question(
         quiz=quiz,
-        # Field lengths are limited in the model, the text is cut.
         question_title=question_data["question_title"].strip()[:500],
         question_options=[option.strip() for option in
                           question_data["question_options"]],
@@ -282,14 +251,12 @@ def build_question(quiz, question_data):
 @transaction.atomic
 def save_quiz(owner, video_url, quiz_data):
     """Save the quiz and its questions in one database transaction."""
-    # atomic: either everything is saved or nothing.
     quiz = Quiz.objects.create(
         owner=owner,
         video_url=video_url,
         title=quiz_data["title"].strip()[:255],
         description=str(quiz_data.get("description", "")).strip(),
     )
-    # One INSERT for all ten questions.
     Question.objects.bulk_create(
         [build_question(quiz, data) for data in quiz_data["questions"]]
     )
@@ -303,16 +270,13 @@ def get_transcript(video_url):
         audio_file = download_audio(video_url, work_dir)
         return transcribe_audio(audio_file)
     finally:
-        # Runs on success and on errors, no audio stays on the disk.
         remove_work_dir(work_dir)
 
 
 def create_quiz_from_url(owner, url):
     """Run the whole pipeline: URL -> audio -> text -> quiz -> database."""
-    # Normalized URL, tracking parameters and playlists are removed.
     video_url = build_video_url(extract_video_id(url))
     transcript = get_transcript(video_url)
-    # Gemini writes the quiz, the answer is checked before saving.
     quiz_data = validate_quiz_data(
         request_quiz_json(build_quiz_prompt(transcript))
     )
