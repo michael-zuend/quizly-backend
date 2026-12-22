@@ -6,6 +6,15 @@ and turned into a quiz with 10 questions by Gemini Flash.
 
 The frontend is not part of this repository.
 
+## Live demo
+
+- Frontend: [quizly.michaelzuend.ch](https://quizly.michaelzuend.ch)
+- API: [quizly-api.michaelzuend.ch/api/](https://quizly-api.michaelzuend.ch/api/)
+
+Register, log in and paste a short YouTube link. Creating a quiz takes
+about one minute, and in the demo each user can create a few quizzes per
+hour.
+
 ## Requirements
 
 - Python 3.13+
@@ -157,6 +166,27 @@ docker compose down
 - The backend port is bound to `127.0.0.1` only.
 - `no-new-privileges` and `cap_drop: ALL`: the container process cannot
   gain more rights.
+
+## Deployment
+
+The live demo runs on my own Linux server (Ubuntu 24.04, Infomaniak,
+Switzerland). `docker-compose.prod.yml` starts PostgreSQL and the backend
+with the same hardening as `docker-compose.yml`, but without a published
+port. A shared reverse proxy (Caddy) is the only entry point on ports 80
+and 443. It gets the HTTPS certificates from Let's Encrypt and forwards the
+requests over the Docker network `web` to the backend.
+
+Additional values in `.env` for production:
+
+```text
+DEBUG=False
+ALLOWED_HOSTS=quizly-api.example.com
+CORS_ALLOWED_ORIGINS=https://quizly.example.com
+```
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
 
 ## CI/CD
 
